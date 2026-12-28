@@ -1502,13 +1502,6 @@ export declare function hashFile(file: string): string | null
 /** The hash of each file's contents, or `null` for one that cannot be read. */
 export declare function hashFiles(paths: Array<string>): Array<string | undefined | null>
 
-/**
- * Hashes the paths and content hashes an archive records, or `null` when it is
- * not a readable archive. When it was gathered and the metadata keys are left
- * out, since they change without any file's contents changing.
- */
-export declare function hashFilesArchive(path: string): string | null
-
 /** NAPI-compatible struct for returning hash inputs to JavaScript */
 export interface HashInputs {
   /** Expanded file paths that were used as inputs */

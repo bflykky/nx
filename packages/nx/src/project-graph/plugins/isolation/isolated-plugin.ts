@@ -764,12 +764,12 @@ export class IsolatedPlugin implements LoadedNxPlugin {
               ...trace,
             });
           },
-          (result, call, startedNs, bypassed) =>
+          (result, reads, startedNs, bypassed) =>
             nodesCache.store(
               configFiles,
               ctx,
               result.result,
-              call,
+              reads,
               startedNs,
               bypassed
             )
@@ -856,11 +856,11 @@ export class IsolatedPlugin implements LoadedNxPlugin {
             },
             stamp === undefined
               ? null
-              : (result, call, startedNs, bypassed) =>
+              : (result, reads, startedNs, bypassed) =>
                   depsCache.store(
                     ctx,
                     result.dependencies,
-                    call,
+                    reads,
                     startedNs,
                     bypassed,
                     // Untraced field reads leave nothing to narrow the key to.
@@ -907,12 +907,12 @@ export class IsolatedPlugin implements LoadedNxPlugin {
                 : send();
             },
             cacheMetadata
-              ? (result, call, startedNs, bypassed) =>
+              ? (result, reads, startedNs, bypassed) =>
                   metadataCache.store(
                     graph,
                     ctx,
                     result.metadata,
-                    call,
+                    reads,
                     startedNs,
                     bypassed
                   )
@@ -1010,7 +1010,7 @@ export class IsolatedPlugin implements LoadedNxPlugin {
     store:
       | ((
           result: Extract<R, { success: true }>,
-          call: CallReads,
+          reads: Promise<CallReads | null>,
           startedNs: bigint,
           bypassedPluginCaches: boolean
         ) => Promise<boolean>)
@@ -1090,23 +1090,25 @@ export class IsolatedPlugin implements LoadedNxPlugin {
       ) {
         const { envReads } = ok;
         const loadStartedNs = this.loadStartedNs ?? undefined;
-        const record = async () => {
-          try {
-            const trace = await readCallTrace(readTrace, traceId);
-            if (trace) {
-              recorded = { trace, env: envReads, loadStartedNs };
-              return await store(
-                ok,
-                firstEntry && earlierCalls
-                  ? withEarlierCalls(recorded, earlierCalls)
-                  : recorded,
-                startedNs,
-                bypassPluginCaches
-              );
-            }
+        const readsOf = async () => {
+          const trace = await readCallTrace(readTrace, traceId);
+          if (!trace) {
             logger.verbose(
               `[isolated-plugin] not caching ${hook} results for "${this.name}": the read trace is incomplete`
             );
+            return null;
+          }
+          recorded = { trace, env: envReads, loadStartedNs };
+          return firstEntry && earlierCalls
+            ? withEarlierCalls(recorded, earlierCalls)
+            : recorded;
+        };
+        const record = async () => {
+          try {
+            const reads = readsOf();
+            // `store` can return before it needs them.
+            reads.catch(() => {});
+            return await store(ok, reads, startedNs, bypassPluginCaches);
           } catch (e) {
             logger.verbose(
               `[isolated-plugin] could not cache ${hook} results for "${this.name}": ${e}`
